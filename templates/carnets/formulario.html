@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<a class="back" href="{% if object.pk %}{% url 'carnets:detalle' object.uuid %}{% else %}{% url 'carnets:lista' %}{% endif %}"><svg class="ic"><use href="#i-back"/></svg> Volver</a>
+<div class="page-head">
+  <div>
+    <h1>{{ titulo }}</h1>
+    <p>Completa los datos del titular y adjunta una fotografía tipo carnet.</p>
+  </div>
+</div>
+
+<div class="card">
+  {% if object.pk and object.foto_bytes %}
+  <div class="foto-actual">
+    <img src="{% url 'carnets:foto' object.uuid %}" alt="Foto actual">
+    <span>Foto actual. Sube otra solo si quieres reemplazarla.</span>
+  </div>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    {% include "includes/campos.html" %}
+    <div class="form-actions">
+      <button class="btn" type="submit"><svg class="ic"><use href="#i-check"/></svg> Guardar solicitud</button>
+      <a class="btn btn-ghost" href="{% if object.pk %}{% url 'carnets:detalle' object.uuid %}{% else %}{% url 'carnets:lista' %}{% endif %}">Cancelar</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

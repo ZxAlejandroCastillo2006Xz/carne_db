@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitud{% endblock %}
+{% block contenido %}
+<a class="back" href="{% url 'carnets:lista' %}"><svg class="ic"><use href="#i-back"/></svg> Volver a solicitudes</a>
+
+<div class="page-head">
+  <div>
+    <h1>Solicitud <span class="badge {{ s.estado }}">{{ s.get_estado_display }}</span></h1>
+    <p class="mono">Folio {{ s.uuid }}</p>
+  </div>
+  <div class="actions">
+    {% if perms.carnets.change_solicitudcarnet %}
+      <a class="btn btn-soft" href="{% url 'carnets:editar' s.uuid %}"><svg class="ic"><use href="#i-edit"/></svg> Editar</a>
+    {% endif %}
+    {% if perms.carnets.delete_solicitudcarnet %}
+      <a class="btn btn-danger" href="{% url 'carnets:eliminar' s.uuid %}"><svg class="ic"><use href="#i-trash"/></svg> Eliminar</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="detalle-grid">
+  <aside class="panel foto-card">
+    {% if s.foto_bytes %}
+      <img class="foto" src="{% url 'carnets:foto' s.uuid %}" alt="Fotografía del solicitante">
+    {% else %}
+      <div class="sin-foto"><svg class="ic" style="width:2.2rem;height:2.2rem"><use href="#i-image"/></svg></div>
+    {% endif %}
+    <h2>{{ s.nombres }} {{ s.apellidos }}</h2>
+    <span class="badge {{ s.estado }}">{{ s.get_estado_display }}</span>
+  </aside>
+
+  <section class="panel">
+    <div class="panel-title"><svg class="ic"><use href="#i-user"/></svg> Datos del titular</div>
+    <dl class="dl">
+      <div><dt>RUT</dt><dd class="mono">{{ s.rut }}</dd></div>
+      <div><dt>Fecha de nacimiento</dt><dd>{{ s.fecha_nacimiento|date:"d/m/Y" }}</dd></div>
+      <div><dt>Correo</dt><dd>{{ s.email }}</dd></div>
+      <div><dt>Teléfono</dt><dd>{{ s.telefono|default:"—" }}</dd></div>
+    </dl>
+
+    <div class="panel-title" style="margin-top:1.6rem"><svg class="ic"><use href="#i-file"/></svg> Trámite</div>
+    <dl class="dl">
+      <div><dt>Tipo de solicitud</dt><dd>{{ s.get_tipo_solicitud_display }}</dd></div>
+      <div><dt>Sede de retiro</dt><dd>{{ s.sede_retiro }}</dd></div>
+      <div class="full"><dt>Observaciones</dt><dd style="font-weight:500">{{ s.observaciones|default:"—" }}</dd></div>
+      <div><dt>Creada</dt><dd>{{ s.fecha_creacion|date:"d/m/Y H:i:s" }}</dd></div>
+      <div><dt>Última modificación</dt><dd>{{ s.fecha_modificacion|date:"d/m/Y H:i:s" }}</dd></div>
+    </dl>
+  </section>
+</div>
+
+{% if s.estado == "APROBADO" %}
+<section class="panel">
+  <div class="panel-title"><svg class="ic"><use href="#i-qr"/></svg> Carnet emitido</div>
+  <div class="qr-box">
+    <img src="{% url 'carnets:qr' s.uuid %}" alt="Código QR de verificación">
+    <div>
+      <h3 style="margin-bottom:.3rem">Carnet aprobado</h3>
+      <p class="muted" style="margin:0 0 1rem;max-width:44ch">El código QR permite verificar la autenticidad del documento. Descárgalo junto con tu carnet en PDF.</p>
+      <div class="actions">
+        <a class="btn" href="{% url 'carnets:pdf' s.uuid %}"><svg class="ic"><use href="#i-download"/></svg> Descargar carnet (PDF)</a>
+        <a class="btn btn-soft" href="{% url 'carnets:qr' s.uuid %}" download="qr-{{ s.uuid|slice:':8' }}.png"><svg class="ic"><use href="#i-qr"/></svg> Descargar QR (imagen)</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{% if perms.carnets.cambiar_estado_solicitud %}
+<section class="panel">
+  <div class="panel-title"><svg class="ic"><use href="#i-shield"/></svg> Gestión del trámite</div>
+  <form method="post" action="{% url 'carnets:estado' s.uuid %}" class="estado-form">
+    {% csrf_token %}
+    <label for="estado" style="font-weight:600">Cambiar estado</label>
+    <select name="estado" id="estado">
+      {% for valor, etiqueta in estados %}
+        <option value="{{ valor }}" {% if valor == s.estado %}selected{% endif %}>{{ etiqueta }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit"><svg class="ic"><use href="#i-check"/></svg> Actualizar</button>
+  </form>
+  <p class="help" style="margin-bottom:0">Al aprobar, el carnet en PDF se envía automáticamente al correo del solicitante.</p>
+</section>
+{% endif %}
+{% endblock %}

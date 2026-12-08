@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titulo %}Auditoría{% endblock %}
+{% block contenido %}
+<div class="page-head">
+  <div>
+    <h1>Registro de eventos de seguridad</h1>
+    <p>Eventos más recientes primero. Las entradas se sanitizan antes de guardarse.</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-soft" href="{% url 'carnets:lista' %}"><svg class="ic"><use href="#i-back"/></svg> Volver</a>
+  </div>
+</div>
+
+{% if lineas %}
+<div class="log" id="log">
+  {% for l in lineas %}<div class="log-line">{{ l }}</div>{% endfor %}
+</div>
+<script>
+  document.querySelectorAll('#log .log-line').forEach(function (el) {
+    var t = el.textContent;
+    if (/FALLID|INVALID|BLOQUE/.test(t)) el.classList.add('bad');
+    else if (/ELIMINAD|ESTADO|EDITADA/.test(t)) el.classList.add('warn');
+    else if (/EXITOSO|CREADA|ENVIADO|REGISTRO|DESCARGADO/.test(t)) el.classList.add('ok');
+  });
+</script>
+{% else %}
+<div class="panel">
+  <div class="vacio">
+    <div class="icono"><svg class="ic"><use href="#i-terminal"/></svg></div>
+    <h3>Aún no hay eventos registrados</h3>
+    <p>Los inicios de sesión, cambios y descargas aparecerán aquí.</p>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

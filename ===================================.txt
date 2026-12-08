@@ -1,0 +1,96 @@
+========================================================================
+  GUIA DE DESPLIEGUE Y CREDENCIALES - SISTEMA DE CARNET (DJANGO + TIDB)
+========================================================================
+
+1. PREPARAR EL PROYECTO EN TU PC (ANTES DE SUBIR A GITHUB)
+------------------------------------------------------------------------
+A. Abre la terminal en la carpeta Workspace_ACM e instala gunicorn y whitenoise:
+   pip install gunicorn whitenoise
+   pip freeze > requirements.txt
+
+B. En config/settings.py:
+   - En MIDDLEWARE, agrega esta linea justo debajo de SecurityMiddleware:
+     "whitenoise.middleware.WhiteNoiseMiddleware",
+
+   - Al final de config/settings.py, asegurate de tener:
+     STATIC_ROOT = BASE_DIR / "staticfiles"
+
+   - En DATABASES -> OPTIONS, verifica que tenga SSL para TiDB Cloud:
+     _DB_HOST = os.environ.get("DB_HOST", "127.0.0.1")
+     _DB_OPTIONS = {
+         "charset": "utf8mb4",
+         "connect_timeout": ISO.TIMEOUT_CONEXION_SEGUNDOS,
+         "init_command": "SET time_zone = '+00:00'",
+     }
+     if _DB_HOST not in ("127.0.0.1", "localhost"):
+         _DB_OPTIONS["ssl"] = {"ca": None}
+
+C. Subir a GitHub (asegurate de que .gitignore incluya .env y __pycache__):
+   git init
+   git add .
+   git commit -m "Proyecto listo para Render con TiDB Cloud"
+   git branch -M main
+   git remote add origin https://github.com/TU_USUARIO/TU_REPOSITORIO.git
+   git push -u origin main
+
+
+2. CONFIGURAR RENDER.COM (WEB SERVICE)
+------------------------------------------------------------------------
+1. Entra a https://render.com/ -> New + -> Web Service.
+2. Conecta tu repositorio de GitHub.
+3. Completa estos campos exactos:
+   - Name:          sistema-carnet
+   - Runtime:       Python 3
+   - Build Command: pip install -r requirements.txt && python manage.py collectstatic --noinput
+   - Start Command: gunicorn config.wsgi:application
+   - Instance Type: Free
+
+
+3. VARIABLES DE ENTORNO EN RENDER (PESTANA "ENVIRONMENT")
+------------------------------------------------------------------------
+Copia y pega una por una en Render (Key = Value):
+
+DJANGO_SECRET_KEY     = cambia-esto-por-una-clave-larga-y-segura-2026
+DJANGO_DEBUG          = False
+DJANGO_ALLOWED_HOSTS  = .onrender.com
+DJANGO_FORZAR_HTTPS   = True
+
+DB_NAME               = carnet_db
+DB_USER               = 3sSekGWXUbQC5ER.root
+DB_PASSWORD           = TU_CONTRASEÑA_DE_TIDB_CLOUD
+DB_HOST               = gateway01.ap-northeast-1.prod.aws.tidbcloud.com
+DB_PORT               = 4000
+
+EMAIL_HOST            = smtp-relay.brevo.com
+EMAIL_PORT            = 587
+EMAIL_USE_SSL         = False
+EMAIL_HOST_USER       = c6b49f001@smtp-brevo.com
+EMAIL_HOST_PASSWORD   = TU_CLAVE_SMTP_DE_BREVO
+DJANGO_EMAIL_CONSOLA  = False
+
+
+4. CREDENCIALES DE ACCESO AL SISTEMA (YA EN TIDB CLOUD)
+------------------------------------------------------------------------
+Si aun no has creado los usuarios en la base de datos en la nube, ejecuta
+esto una sola vez desde tu PC (con el .env apuntando a TiDB Cloud):
+
+python manage.py crear_roles
+python manage.py shell -c "from django.contrib.auth import get_user_model; from django.contrib.auth.models import Group; U = get_user_model(); gs = list(Group.objects.all()); [((u := U.objects.get_or_create(username=n, defaults={'email': m, 'is_staff': True})[0]), u.set_password('Carnet2026!'), u.save(), u.groups.set([g])) for (n, m), g in zip([('carlos_admin','c@c.cl'),('ana_operadora','a@c.cl'),('pedro_consulta','p@c.cl')], gs)]; print('OK')"
+
+Usuarios de prueba:
+- Usuario 1: carlos_admin    | Clave: Carnet2026!
+- Usuario 2: ana_operadora   | Clave: Carnet2026!
+- Usuario 3: pedro_consulta  | Clave: Carnet2026!
+
+(Para crear un superusuario con acceso total sin restricciones):
+python manage.py createsuperuser
+
+
+5. NOTAS IMPORTANTES DE SEGURIDAD
+------------------------------------------------------------------------
+- Regenera tu clave SMTP en Brevo y tu contraseña en TiDB Cloud si quedaron
+  visibles en capturas de pantalla antes de entregar el proyecto.
+- Recuerda que en el plan gratuito de Render el servidor entra en reposo
+  tras 15 minutos sin visitas y tarda unos 30 segundos en despertar al
+  abrir el enlace por primera vez.
+========================================================================

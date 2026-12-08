@@ -1,0 +1,16 @@
+{% if form.non_field_errors %}
+  {% for e in form.non_field_errors %}
+    <div class="alerta error alerta-inline"><svg class="ic"><use href="#i-xcircle"/></svg><div class="cuerpo">{{ e }}</div></div>
+  {% endfor %}
+{% endif %}
+
+<div class="form-grid">
+  {% for field in form %}
+  <div class="campo campo-{{ field.name }}{% if field.errors %} tiene-error{% endif %}">
+    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {{ field }}
+    {% if field.help_text %}<div class="help">{{ field.help_text|safe }}</div>{% endif %}
+    {% for e in field.errors %}<span class="error-campo"><svg class="ic"><use href="#i-alert"/></svg>{{ e }}</span>{% endfor %}
+  </div>
+  {% endfor %}
+</div>

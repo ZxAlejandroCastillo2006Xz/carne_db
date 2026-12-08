@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titulo %}No encontrado{% endblock %}
+{% block contenido %}
+<div class="centro card">
+  <div class="icono-grande warn"><svg class="ic"><use href="#i-search"/></svg></div>
+  <h1>Página no encontrada</h1>
+  <p class="sub">El recurso que buscas no existe o no tienes acceso a él.</p>
+  <a class="btn" href="{% url 'carnets:lista' %}"><svg class="ic"><use href="#i-back"/></svg> Volver al inicio</a>
+</div>
+{% endblock %}

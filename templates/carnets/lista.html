@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitudes{% endblock %}
+{% block contenido %}
+<div class="page-head">
+  <div>
+    <h1>Solicitudes de carnet</h1>
+    <p>{% if perms.carnets.cambiar_estado_solicitud %}Todas las solicitudes registradas en el sistema.{% else %}Revisa el estado de tus solicitudes y descarga tu carnet.{% endif %}</p>
+  </div>
+  <div class="actions">
+    {% if perms.carnets.add_solicitudcarnet %}
+      <a class="btn" href="{% url 'carnets:crear' %}"><svg class="ic"><use href="#i-plus"/></svg> Nueva solicitud</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="resumen">
+  <a class="stat {% if not estado_actual %}activo{% endif %}" href="{% url 'carnets:lista' %}">
+    <span class="ico"><svg class="ic"><use href="#i-layers"/></svg></span>
+    <span><div class="n">{{ total }}</div><div class="t">Todas</div></span>
+  </a>
+  {% for valor, etiqueta, n in conteos %}
+  <a class="stat {{ valor }} {% if estado_actual == valor %}activo{% endif %}" href="?estado={{ valor }}">
+    <span class="ico"><svg class="ic">
+      {% if valor == "PENDIENTE" %}<use href="#i-clock"/>{% elif valor == "VALIDACION" %}<use href="#i-search"/>{% elif valor == "APROBADO" %}<use href="#i-check"/>{% else %}<use href="#i-xcircle"/>{% endif %}
+    </svg></span>
+    <span><div class="n">{{ n }}</div><div class="t">{{ etiqueta }}</div></span>
+  </a>
+  {% endfor %}
+</div>
+
+<div class="panel">
+  {% if solicitudes %}
+  <div class="tabla-wrap">
+    <table class="tabla">
+      <thead>
+        <tr><th>Solicitante</th><th>RUT</th><th>Tipo</th><th>Estado</th><th>Creada</th><th></th></tr>
+      </thead>
+      <tbody>
+      {% for s in solicitudes %}
+        <tr>
+          <td>
+            <div class="persona">
+              <span class="avatar">{{ s.nombres|slice:":1"|upper }}{{ s.apellidos|slice:":1"|upper }}</span>
+              <span><strong>{{ s.nombres }} {{ s.apellidos }}</strong><span class="muted" style="font-size:.82rem">{{ s.email_enmascarado }}</span></span>
+            </div>
+          </td>
+          <td class="mono">{{ s.rut_enmascarado }}</td>
+          <td>{{ s.get_tipo_solicitud_display }}</td>
+          <td><span class="badge {{ s.estado }}">{{ s.get_estado_display }}</span></td>
+          <td class="muted">{{ s.fecha_creacion|date:"d/m/Y H:i" }}</td>
+          <td class="right"><a class="btn btn-soft btn-sm" href="{% url 'carnets:detalle' s.uuid %}"><svg class="ic"><use href="#i-eye"/></svg> Ver</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if is_paginated %}
+    <div class="paginacion">
+      {% if page_obj.has_previous %}<a class="btn btn-ghost btn-sm" href="?page={{ page_obj.previous_page_number }}&estado={{ estado_actual }}">← Anterior</a>{% endif %}
+      <span>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}<a class="btn btn-ghost btn-sm" href="?page={{ page_obj.next_page_number }}&estado={{ estado_actual }}">Siguiente →</a>{% endif %}
+    </div>
+  {% endif %}
+  {% else %}
+    <div class="vacio">
+      <div class="icono"><svg class="ic"><use href="#i-file"/></svg></div>
+      <h3>No hay solicitudes para mostrar</h3>
+      <p>{% if estado_actual %}No hay solicitudes con este estado.{% else %}Cuando registres una solicitud aparecerá aquí.{% endif %}</p>
+      {% if perms.carnets.add_solicitudcarnet and not estado_actual %}
+        <a class="btn" href="{% url 'carnets:crear' %}"><svg class="ic"><use href="#i-plus"/></svg> Crear mi primera solicitud</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

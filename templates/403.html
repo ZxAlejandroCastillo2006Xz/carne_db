@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titulo %}Acceso denegado{% endblock %}
+{% block contenido %}
+<div class="centro card">
+  <div class="icono-grande err"><svg class="ic"><use href="#i-lock"/></svg></div>
+  <h1>Acceso denegado</h1>
+  <p class="sub">No tienes permisos para realizar esta acción.</p>
+  <a class="btn" href="{% url 'carnets:lista' %}"><svg class="ic"><use href="#i-back"/></svg> Volver al inicio</a>
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block titulo %}Verificación de carnet{% endblock %}
+{% block navbar %}
+<header class="nav"><div class="nav-inner">
+  <span class="brand"><span class="brand-logo"><svg class="ic"><use href="#i-id"/></svg></span> Carnet de Identidad</span>
+  <span class="chip" style="margin-left:auto">Verificación pública</span>
+</div></header>
+{% endblock %}
+{% block contenido %}
+<div class="centro card">
+  {% if valido and vigente %}
+    <div class="icono-grande ok"><svg class="ic"><use href="#i-check"/></svg></div>
+    <h1>Carnet válido</h1>
+    <p class="sub">El documento fue emitido por este sistema y se encuentra vigente.</p>
+    <dl class="dl">
+      <div><dt>Titular</dt><dd>{{ s.nombres }} {{ s.apellidos|slice:":1" }}.</dd></div>
+      <div><dt>Documento</dt><dd class="mono">{{ s.rut_enmascarado }}</dd></div>
+      <div><dt>Emitido</dt><dd>{{ s.fecha_modificacion|date:"d/m/Y" }}</dd></div>
+    </dl>
+  {% elif valido %}
+    <div class="icono-grande warn"><svg class="ic"><use href="#i-alert"/></svg></div>
+    <h1>Carnet no vigente</h1>
+    <p class="sub" style="margin-bottom:0">El código es auténtico, pero el documento no se encuentra vigente.</p>
+  {% else %}
+    <div class="icono-grande err"><svg class="ic"><use href="#i-xcircle"/></svg></div>
+    <h1>Código no válido</h1>
+    <p class="sub" style="margin-bottom:0">El código no es válido o ha vencido.</p>
+  {% endif %}
+</div>
+{% endblock %}

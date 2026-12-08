@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titulo %}Ingresar{% endblock %}
+{% block navbar %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block mainclass %}auth-main{% endblock %}
+{% block contenido %}
+<div class="auth-shell">
+  <aside class="auth-brand">
+    <a class="brand" href="{% url 'login' %}"><span class="brand-logo"><svg class="ic"><use href="#i-id"/></svg></span> Carnet de Identidad</a>
+    <div>
+      <h2>Tu carnet, simple y seguro.</h2>
+      <p>Solicita, sigue el estado de tu trámite y descarga tu credencial con código QR verificable.</p>
+    </div>
+    <ul class="auth-points">
+      <li><span class="pt"><svg class="ic"><use href="#i-shield"/></svg></span>Código QR firmado criptográficamente</li>
+      <li><span class="pt"><svg class="ic"><use href="#i-lock"/></svg></span>Acceso protegido por roles y permisos</li>
+      <li><span class="pt"><svg class="ic"><use href="#i-terminal"/></svg></span>Eventos de seguridad auditados</li>
+    </ul>
+  </aside>
+
+  <section class="auth-form">
+    <h1>Bienvenido de vuelta</h1>
+    <p class="sub">Ingresa con tu cuenta para gestionar tu carnet.</p>
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% include "includes/campos.html" %}
+      {% if request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
+      <div class="form-actions" style="border:0;padding-top:0;margin-top:1.4rem">
+        <button class="btn btn-block" type="submit">Ingresar</button>
+      </div>
+    </form>
+    <p class="auth-alt">¿No tienes cuenta? <a href="{% url 'registro' %}">Regístrate</a></p>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,116 @@
+{% load static %}
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block titulo %}Sistema de Carnet{% endblock %} · Carnet de Identidad</title>
+  <link rel="stylesheet" href="{% static 'css/styles.css' %}">
+  
+  {% load static %}
+  <link rel="icon" type="image/png" href="{% static 'css/logo-carnet.png' %}">
+</head>
+<body>
+  <!-- Iconos (sprite SVG) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-id" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><line x1="13" y1="10" x2="18" y2="10"/><line x1="13" y1="14" x2="18" y2="14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+    <symbol id="i-xcircle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+  </svg>
+
+  {% block navbar %}
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="{% url 'carnets:lista' %}">
+        <span class="brand-logo"><svg class="ic"><use href="#i-id"/></svg></span>
+        <span>Carnet de Identidad</span>
+      </a>
+
+      {% if user.is_authenticated %}
+      {% with vista=request.resolver_match.url_name %}
+      <nav class="nav-links" aria-label="Principal">
+        <a href="{% url 'carnets:lista' %}" class="{% if vista == 'lista' or vista == 'detalle' or vista == 'editar' %}activo{% endif %}"><svg class="ic"><use href="#i-layers"/></svg> Solicitudes</a>
+        {% if perms.carnets.add_solicitudcarnet %}
+        <a href="{% url 'carnets:crear' %}" class="{% if vista == 'crear' %}activo{% endif %}"><svg class="ic"><use href="#i-plus"/></svg> Nueva solicitud</a>
+        {% endif %}
+        {% if perms.carnets.ver_auditoria %}
+        <a href="{% url 'carnets:auditoria' %}" class="{% if vista == 'auditoria' %}activo{% endif %}"><svg class="ic"><use href="#i-terminal"/></svg> Auditoría</a>
+        {% endif %}
+      </nav>
+      {% endwith %}
+      <div class="nav-user">
+        <div class="user-meta">
+          <strong>{{ user.username }}</strong>
+          <span class="chips">
+            {% for g in user.groups.all %}<span class="chip">{{ g.name }}</span>{% endfor %}
+            {% if user.is_superuser %}<span class="chip">Superusuario</span>{% endif %}
+          </span>
+        </div>
+        <span class="avatar" title="{{ user.username }}">{{ user.username|slice:":1"|upper }}</span>
+        <form method="post" action="{% url 'logout' %}">
+          {% csrf_token %}
+          <button class="btn btn-ghost btn-sm" type="submit"><svg class="ic"><use href="#i-logout"/></svg> Salir</button>
+        </form>
+      </div>
+      {% else %}
+      <nav class="nav-links"></nav>
+      <div class="nav-user">
+        <a class="btn btn-ghost btn-sm" href="{% url 'login' %}">Ingresar</a>
+        <a class="btn btn-sm" href="{% url 'registro' %}">Registrarse</a>
+      </div>
+      {% endif %}
+    </div>
+  </header>
+  {% endblock %}
+
+  {% if messages %}
+  <div class="toasts" role="status" aria-live="polite">
+    {% for m in messages %}
+    <div class="alerta {{ m.tags }}">
+      <svg class="ic">
+        {% if m.tags == 'success' %}<use href="#i-check"/>{% elif m.tags == 'error' %}<use href="#i-xcircle"/>{% elif m.tags == 'warning' %}<use href="#i-alert"/>{% else %}<use href="#i-info"/>{% endif %}
+      </svg>
+      <div class="cuerpo">{{ m }}</div>
+      <button type="button" class="cerrar" aria-label="Cerrar">&times;</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <main class="{% block mainclass %}page{% endblock %}">
+    {% block contenido %}{% endblock %}
+  </main>
+
+  {% block footer %}
+  <footer class="foot">Sistema de Carnet · Controles ISO/IEC 27001:2022</footer>
+  {% endblock %}
+
+  <script>
+    document.querySelectorAll('.toasts .alerta').forEach(function (t, i) {
+      var cerrar = function () { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(function () { t.remove(); }, 300); };
+      t.querySelector('.cerrar').addEventListener('click', cerrar);
+      setTimeout(cerrar, 6500 + i * 600);
+    });
+  </script>
+</body>
+</html>

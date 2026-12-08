@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Eliminar solicitud{% endblock %}
+{% block contenido %}
+<div class="centro card">
+  <div class="icono-grande err"><svg class="ic"><use href="#i-trash"/></svg></div>
+  <h1>¿Eliminar solicitud?</h1>
+  <p class="sub">Se eliminará de forma permanente la solicitud de <strong>{{ s.nombres }} {{ s.apellidos }}</strong>. Esta acción no se puede deshacer.</p>
+  <form method="post">
+    {% csrf_token %}
+    <div class="actions" style="justify-content:center">
+      <button class="btn btn-danger" type="submit"><svg class="ic"><use href="#i-trash"/></svg> Sí, eliminar</button>
+      <a class="btn btn-ghost" href="{% url 'carnets:detalle' s.uuid %}">Cancelar</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
