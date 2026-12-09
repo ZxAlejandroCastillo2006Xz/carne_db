@@ -1,107 +1,67 @@
 from django import forms
-from django.core.management import call_command
-from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
-from django.contrib.auth.models import Group, User
-from .seguridad import esta_bloqueado
+from .models import SolicitudCarnet
+from .utils import normalizar_rut, validar_foto, validar_rut
 
 
-class RegistroForm(UserCreationForm):
-    email = forms.EmailField(required=True, label="Correo electrónico")
-
-    class Meta(UserCreationForm.Meta):
-        model = User
-        fields = ("username", "first_name", "last_name", "email")
-
-    def clean_email(self):
-        email = self.cleaned_data["email"].strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("Este correo ya está registrado.")
-        return email
-
-    def save(self, commit=True):
-        user = super().save(commit=False)
-        user.email = self.cleaned_data["email"]
-        if commit:
-            user.save()
-            grupo, _ = Group.objects.get_or_create(name="Solicitante")
-            user.groups.add(grupo)  # rol inicial automático
-        return user
-
-
-class LoginSeguroForm(AuthenticationForm):
-    def clean(self):
-        username = self.cleaned_data.get("username", "")
-        if username and esta_bloqueado(username):
-            raise forms.ValidationError(
-                "Cuenta bloqueada temporalmente. Intente más tarde.", code="bloqueada"
-            )
-        return super().clean()
-
-
-ROLES_ASIGNABLES = ("Solicitante", "Operador", "Administrador")
-
-
-def _opciones_rol():
-    return [(n, n) for n in ROLES_ASIGNABLES]
-
-
-class UsuarioCrearForm(UserCreationForm):
-    """El administrador crea una cuenta (p. ej. un operador) y le asigna su rol."""
-
-    email = forms.EmailField(required=True, label="Correo electrónico")
-    rol = forms.ChoiceField(label="Rol", choices=_opciones_rol, initial="Operador")
-
-    class Meta(UserCreationForm.Meta):
-        model = User
-        fields = ("username", "first_name", "last_name", "email")
-
-    def clean_email(self):
-        email = self.cleaned_data["email"].strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("Este correo ya está registrado.")
-        return email
-
-    def save(self, commit=True):
-        user = super().save(commit=False)
-        user.email = self.cleaned_data["email"]
-        if commit:
-            user.save()
-            asignar_rol(user, self.cleaned_data["rol"])
-        return user
-
-
-class UsuarioEditarForm(forms.ModelForm):
-    rol = forms.ChoiceField(label="Rol", choices=_opciones_rol)
+class SolicitudCarnetForm(forms.ModelForm):
+    foto = forms.ImageField(
+        required=True,
+        label="Fotografía del titular (JPG o PNG, máx. 2 MB)",
+        help_text="La imagen se almacenará de forma segura en la base de datos.",
+    )
 
     class Meta:
-        model = User
-        fields = ("first_name", "last_name", "email", "is_active")
-        labels = {"is_active": "Cuenta activa"}
+        model = SolicitudCarnet
+        fields = [
+            "rut",
+            "nombres",
+            "apellidos",
+            "correo",
+            "carrera_o_cargo",
+            "institucion",
+        ]
+        widgets = {
+            "rut": forms.TextInput(attrs={"placeholder": "Ej: 12.345.678-9"}),
+            "nombres": forms.TextInput(attrs={"placeholder": "Nombres completos"}),
+            "apellidos": forms.TextInput(attrs={"placeholder": "Apellidos completos"}),
+            "correo": forms.EmailInput(attrs={"placeholder": "correo@ejemplo.cl"}),
+            "carrera_o_cargo": forms.TextInput(attrs={"placeholder": "Ej: Ingeniería en Informática"}),
+            "institucion": forms.TextInput(attrs={"placeholder": "Ej: INACAP"}),
+        }
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        actual = self.instance.groups.filter(name__in=ROLES_ASIGNABLES).first()
-        self.fields["rol"].initial = actual.name if actual else "Solicitante"
+    def clean_rut(self):
+        rut = self.cleaned_data.get("rut", "")
+        rut_limpio = normalizar_rut(rut)
+        if not validar_rut(rut_limpio):
+            raise forms.ValidationError("El RUT ingresado no es válido.")
+        return rut_limpio
 
-    def clean_email(self):
-        email = self.cleaned_data["email"].strip().lower()
-        if User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
-            raise forms.ValidationError("Este correo ya está registrado.")
-        return email
+    def clean_foto(self):
+        archivo = self.cleaned_data.get("foto")
+        if archivo:
+            validar_foto(archivo)
+        return archivo
 
     def save(self, commit=True):
-        user = super().save(commit=commit)
+        instancia = super().save(commit=False)
+        archivo = self.cleaned_data.get("foto")
+        if archivo:
+            archivo.seek(0)
+            instancia.foto_binaria = archivo.read()
+            instancia.foto_tipo = archivo.content_type
         if commit:
-            asignar_rol(user, self.cleaned_data["rol"])
-        return user
+            instancia.save()
+        return instancia
 
 
-def asignar_rol(user, nombre_rol):
-    """Deja al usuario con un único rol del sistema (reemplaza el anterior)."""
-    if nombre_rol not in ROLES_ASIGNABLES:
-        raise ValueError("Rol no válido")
-    user.groups.remove(*user.groups.filter(name__in=ROLES_ASIGNABLES))
-    grupo, creado = Group.objects.get_or_create(name=nombre_rol)
-    if creado or not grupo.permissions.exists():
-        call_command("crear_roles")  # garantiza que el rol tenga sus permisos
-    user.groups.add(grupo)
+class CambioEstadoForm(forms.Form):
+    estado = forms.ChoiceField(
+        choices=SolicitudCarnet.ESTADOS,
+        label="Nuevo estado del trámite",
+    )
+    observacion = forms.CharField(
+        required=False,
+        max_length=300,
+        label="Observación (opcional)",
+        widget=forms.Textarea(attrs={"rows": 2, "placeholder": "Motivo o comentario..."}),
+    )

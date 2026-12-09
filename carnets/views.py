@@ -1,114 +1,141 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
-from django.contrib.auth.models import User
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from .forms import RegistroForm, UsuarioCrearForm, UsuarioEditarForm
-from .logs import registrar_evento
+from cuentas.logs import registrar_evento
+from .correo import enviar_notificacion_estado
+from .forms import CambioEstadoForm, SolicitudCarnetForm
+from .models import SolicitudCarnet
+from .pdf import generar_pdf_carnet
+from .qr import generar_qr_base64, verificar_token_qr
 
 
-def registro(request):
-    if request.user.is_authenticated:
-        return redirect("carnets:lista")
-    form = RegistroForm(request.POST or None)
+def _es_gestor(user):
+    return user.is_superuser or user.groups.filter(name__in=["Operador", "Administrador"]).exists()
+
+
+@login_required
+def solicitudes_lista(request):
+    if _es_gestor(request.user):
+        solicitudes = SolicitudCarnet.objects.select_related("solicitante").order_by("-fecha_creacion")
+    else:
+        solicitudes = SolicitudCarnet.objects.filter(solicitante=request.user).order_by("-fecha_creacion")
+
+    estado = request.GET.get("estado", "")
+    if estado:
+        solicitudes = solicitudes.filter(estado=estado)
+
+    return render(request, "carnets/lista.html", {
+        "solicitudes": solicitudes,
+        "estado_actual": estado,
+        "es_gestor": _es_gestor(request.user),
+    })
+
+
+@login_required
+@permission_required("carnets.add_solicitudcarnet", raise_exception=True)
+def solicitud_crear(request):
+    form = SolicitudCarnetForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
-        user = form.save()
-        registrar_evento("REGISTRO_USUARIO", user.username, "rol=Solicitante")
-        messages.success(request, "Cuenta creada. Ya puede iniciar sesión.")
-        return redirect("login")
-    return render(request, "cuentas/registro.html", {"form": form})
+        solicitud = form.save(commit=False)
+        solicitud.solicitante = request.user
+        solicitud.save()
+        registrar_evento("SOLICITUD_CREADA", request.user.username, f"uuid={solicitud.uuid}")
+        messages.success(request, "Solicitud creada correctamente.")
+        return redirect("carnets:detalle", uuid=solicitud.uuid)
+    return render(request, "carnets/solicitar.html", {"form": form})
 
 
-def _rol_de(user):
-    g = user.groups.first()
-    return g.name if g else "Sin rol"
+@login_required
+def solicitud_detalle(request, uuid):
+    solicitud = get_object_or_404(SolicitudCarnet, uuid=uuid)
+    if not _es_gestor(request.user) and solicitud.solicitante != request.user:
+        messages.error(request, "No tienes permiso para ver esta solicitud.")
+        return redirect("carnets:lista")
+
+    qr_base64 = generar_qr_base64(request, solicitud) if solicitud.estado == "APROBADO" else None
+    form_estado = CambioEstadoForm(initial={"estado": solicitud.estado}) if _es_gestor(request.user) else None
+
+    return render(request, "carnets/detalle.html", {
+        "solicitud": solicitud,
+        "qr_base64": qr_base64,
+        "form_estado": form_estado,
+        "es_gestor": _es_gestor(request.user),
+    })
 
 
-def _quedan_otros_admins(excluir):
-    return (
-        User.objects.filter(is_active=True)
-        .filter(groups__name="Administrador")
-        .exclude(pk=excluir.pk)
-        .exists()
-        or User.objects.filter(is_active=True, is_superuser=True).exclude(pk=excluir.pk).exists()
-    )
+@login_required
+@permission_required("carnets.change_solicitudcarnet", raise_exception=True)
+@require_POST
+def solicitud_cambiar_estado(request, uuid):
+    solicitud = get_object_or_404(SolicitudCarnet, uuid=uuid)
+    form = CambioEstadoForm(request.POST)
+    if form.is_valid():
+        nuevo_estado = form.cleaned_data["estado"]
+        observacion = form.cleaned_data.get("observacion", "")
+        solicitud.estado = nuevo_estado
+        solicitud.observacion = observacion
+        solicitud.save()
+
+        registrar_evento("ESTADO_CAMBIADO", request.user.username, f"uuid={solicitud.uuid} estado={nuevo_estado}")
+        messages.success(request, "Estado actualizado.")
+
+        if enviar_notificacion_estado(request, solicitud):
+            messages.success(request, "Se envió el carnet por correo al solicitante.")
+        else:
+            messages.warning(request, "No se pudo enviar el correo. Se registró el incidente.")
+
+    return redirect("carnets:detalle", uuid=solicitud.uuid)
+
+
+@login_required
+def solicitud_pdf(request, uuid):
+    solicitud = get_object_or_404(SolicitudCarnet, uuid=uuid)
+    if not _es_gestor(request.user) and solicitud.solicitante != request.user:
+        messages.error(request, "No tienes permiso para descargar este carnet.")
+        return redirect("carnets:lista")
+    if solicitud.estado != "APROBADO":
+        messages.error(request, "El PDF solo está disponible para solicitudes aprobadas.")
+        return redirect("carnets:detalle", uuid=solicitud.uuid)
+
+    pdf_bytes = generar_pdf_carnet(request, solicitud)
+    response = HttpResponse(pdf_bytes, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="carnet_{solicitud.rut}.pdf"'
+    return response
+
+
+def verificar_qr(request, token):
+    datos, error = verificar_token_qr(token)
+    solicitud = None
+    if datos and "uuid" in datos:
+        solicitud = SolicitudCarnet.objects.filter(uuid=datos["uuid"], estado="APROBADO").first()
+    return render(request, "carnets/verificar.html", {
+        "solicitud": solicitud,
+        "valido": solicitud is not None,
+        "error": error,
+    })
+
+
+@login_required
+@permission_required("carnets.delete_solicitudcarnet", raise_exception=True)
+@require_POST
+def solicitud_eliminar(request, uuid):
+    solicitud = get_object_or_404(SolicitudCarnet, uuid=uuid)
+    registrar_evento("SOLICITUD_ELIMINADA", request.user.username, f"uuid={solicitud.uuid}")
+    solicitud.delete()
+    messages.success(request, "Solicitud eliminada.")
+    return redirect("carnets:lista")
 
 
 @login_required
 @permission_required("auth.view_user", raise_exception=True)
-def usuarios_lista(request):
-    usuarios = User.objects.prefetch_related("groups").order_by("username")
-    rol = request.GET.get("rol", "")
-    if rol:
-        usuarios = usuarios.filter(groups__name=rol)
-    filas = [(u, _rol_de(u)) for u in usuarios]
-    return render(request, "cuentas/usuarios_lista.html", {"filas": filas, "rol_actual": rol})
-
-
-@login_required
-@permission_required("auth.add_user", raise_exception=True)
-def usuario_crear(request):
-    form = UsuarioCrearForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        user = form.save()
-        registrar_evento(
-            "USUARIO_CREADO", request.user.username,
-            f"nuevo={user.username} rol={form.cleaned_data['rol']}",
-        )
-        messages.success(request, f"Usuario {user.username} creado como {form.cleaned_data['rol']}.")
-        return redirect("usuarios_lista")
-    return render(request, "cuentas/usuario_form.html", {"form": form, "titulo": "Nuevo usuario"})
-
-
-@login_required
-@permission_required("auth.change_user", raise_exception=True)
-def usuario_editar(request, pk):
-    u = get_object_or_404(User, pk=pk)
-    if u.is_superuser and not request.user.is_superuser:
-        messages.error(request, "Solo un superusuario puede modificar a otro superusuario.")
-        return redirect("usuarios_lista")
-
-    form = UsuarioEditarForm(request.POST or None, instance=u)
-    es_yo = u.pk == request.user.pk
-    if es_yo:
-        form.fields["rol"].disabled = True
-        form.fields["is_active"].disabled = True
-
-    if request.method == "POST" and form.is_valid():
-        rol_nuevo = form.cleaned_data["rol"]
-        era_admin = u.groups.filter(name="Administrador").exists()
-        if era_admin and (rol_nuevo != "Administrador" or not form.cleaned_data["is_active"]):
-            if not _quedan_otros_admins(u):
-                messages.error(request, "Debe existir al menos un administrador activo.")
-                return render(request, "cuentas/usuario_form.html",
-                              {"form": form, "titulo": f"Editar {u.username}", "u": u})
-        form.save()
-        registrar_evento(
-            "USUARIO_EDITADO", request.user.username,
-            f"usuario={u.username} rol={rol_nuevo} activo={form.cleaned_data['is_active']}",
-        )
-        messages.success(request, "Usuario actualizado.")
-        return redirect("usuarios_lista")
-    return render(request, "cuentas/usuario_form.html",
-                  {"form": form, "titulo": f"Editar {u.username}", "u": u})
-
-
-@login_required
-@permission_required("auth.change_user", raise_exception=True)
-@require_POST
-def usuario_activar(request, pk):
-    u = get_object_or_404(User, pk=pk)
-    if u.pk == request.user.pk:
-        messages.error(request, "No puedes desactivar tu propia cuenta.")
-    elif u.is_superuser and not request.user.is_superuser:
-        messages.error(request, "Solo un superusuario puede modificar a otro superusuario.")
-    elif u.is_active and u.groups.filter(name="Administrador").exists() and not _quedan_otros_admins(u):
-        messages.error(request, "Debe existir al menos un administrador activo.")
-    else:
-        u.is_active = not u.is_active
-        u.save(update_fields=["is_active"])
-        registrar_evento("USUARIO_ACTIVO" if u.is_active else "USUARIO_DESACTIVADO",
-                         request.user.username, f"usuario={u.username}")
-        messages.success(request, f"Cuenta {u.username} {'activada' if u.is_active else 'desactivada'}.")
-    return redirect("usuarios_lista")
+def auditoria_vista(request):
+    from django.conf import settings
+    ruta_log = settings.BASE_DIR / "logs" / "seguridad.log"
+    lineas = []
+    if ruta_log.exists():
+        with open(ruta_log, "r", encoding="utf-8") as f:
+            lineas = f.readlines()[-100:][::-1]
+    return render(request, "carnets/auditoria.html", {"lineas": lineas})
