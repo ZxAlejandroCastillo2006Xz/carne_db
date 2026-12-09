@@ -1,19 +1,27 @@
+import base64
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from cuentas.logs import registrar_evento
-from .correo import enviar_notificacion_estado
+from . import qr as qrlib
+from .correo import enviar_carnet_aprobado
 from .forms import CambioEstadoForm, SolicitudCarnetForm
 from .models import SolicitudCarnet
-from .pdf import generar_pdf_carnet
-from .qr import generar_qr_base64, verificar_token_qr
+from .pdf import generar_pdf
 
 
 def _es_gestor(user):
     return user.is_superuser or user.groups.filter(name__in=["Operador", "Administrador"]).exists()
+
+
+def _url_verificacion(request, solicitud):
+    token = qrlib.firmar_token(solicitud)
+    ruta = reverse("carnets:verificar", kwargs={"token": token})
+    return request.build_absolute_uri(ruta)
 
 
 @login_required
@@ -55,7 +63,11 @@ def solicitud_detalle(request, uuid):
         messages.error(request, "No tienes permiso para ver esta solicitud.")
         return redirect("carnets:lista")
 
-    qr_base64 = generar_qr_base64(request, solicitud) if solicitud.estado == "APROBADO" else None
+    qr_base64 = None
+    if solicitud.estado == "APROBADO":
+        url_verif = _url_verificacion(request, solicitud)
+        qr_base64 = base64.b64encode(qrlib.qr_png(url_verif)).decode("ascii")
+
     form_estado = CambioEstadoForm(initial={"estado": solicitud.estado}) if _es_gestor(request.user) else None
 
     return render(request, "carnets/detalle.html", {
@@ -82,10 +94,12 @@ def solicitud_cambiar_estado(request, uuid):
         registrar_evento("ESTADO_CAMBIADO", request.user.username, f"uuid={solicitud.uuid} estado={nuevo_estado}")
         messages.success(request, "Estado actualizado.")
 
-        if enviar_notificacion_estado(request, solicitud):
-            messages.success(request, "Se envió el carnet por correo al solicitante.")
-        else:
-            messages.warning(request, "No se pudo enviar el correo. Se registró el incidente.")
+        if nuevo_estado == "APROBADO":
+            url_verif = _url_verificacion(request, solicitud)
+            if enviar_carnet_aprobado(solicitud, url_verif):
+                messages.success(request, "Se envió el carnet por correo al solicitante.")
+            else:
+                messages.warning(request, "No se pudo enviar el correo. Se registró el incidente.")
 
     return redirect("carnets:detalle", uuid=solicitud.uuid)
 
@@ -100,14 +114,15 @@ def solicitud_pdf(request, uuid):
         messages.error(request, "El PDF solo está disponible para solicitudes aprobadas.")
         return redirect("carnets:detalle", uuid=solicitud.uuid)
 
-    pdf_bytes = generar_pdf_carnet(request, solicitud)
+    url_verif = _url_verificacion(request, solicitud)
+    pdf_bytes = generar_pdf(solicitud, qrlib.qr_png(url_verif))
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="carnet_{solicitud.rut}.pdf"'
     return response
 
 
 def verificar_qr(request, token):
-    datos, error = verificar_token_qr(token)
+    datos, error = qrlib.verificar_token(token)
     solicitud = None
     if datos and "uuid" in datos:
         solicitud = SolicitudCarnet.objects.filter(uuid=datos["uuid"], estado="APROBADO").first()
