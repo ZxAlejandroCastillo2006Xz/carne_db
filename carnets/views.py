@@ -1,197 +1,223 @@
-import base64
+from collections import deque
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.core import signing
+from django.db.models import Count
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
+from django.urls import reverse, reverse_lazy
 from django.views.decorators.http import require_POST
+from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
+
+from cuentas.logs import registrar_evento
+from .forms import SolicitudForm
+from .models import SolicitudCarnet
 
 from config import constantes_iso as ISO
-from cuentas.logs import registrar_evento
 from . import qr as qrlib
 from .correo import enviar_carnet_aprobado
-from .forms import CambioEstadoForm, SolicitudCarnetForm
-from .models import SolicitudCarnet
 from .pdf import generar_pdf
+from .utils import mensaje_seguro
+
+def solicitudes_visibles(user):
+    """A.8.2: el personal con permiso de gestión ve todo; el solicitante, solo lo suyo."""
+    qs = SolicitudCarnet.objects.select_related("solicitante")
+    if user.has_perm("carnets.cambiar_estado_solicitud"):
+        return qs
+    return qs.filter(solicitante=user)
 
 
-def _es_gestor(user):
-    return (
-        user.is_superuser
-        or user.has_perm("carnets.cambiar_estado_solicitud")
-        or user.groups.filter(name__in=["Operador", "Administrador"]).exists()
-    )
+class VisiblesMixin:
+    slug_field = "uuid"
+    slug_url_kwarg = "uuid"
+
+    def get_queryset(self):
+        return solicitudes_visibles(self.request.user)
 
 
-def _url_verificacion(request, solicitud):
-    token = qrlib.generar_token(solicitud)
-    ruta = reverse("carnets:verificar", kwargs={"token": token})
-    return request.build_absolute_uri(ruta)
+class SolicitudLista(PermissionRequiredMixin, VisiblesMixin, ListView):
+    permission_required = "carnets.view_solicitudcarnet"
+    template_name = "carnets/lista.html"
+    context_object_name = "solicitudes"
+    paginate_by = 10
+
+    def get_queryset(self):
+        qs = super().get_queryset().defer("foto_bytes").order_by("-fecha_creacion")
+        estado = self.request.GET.get("estado")
+        if estado in SolicitudCarnet.Estado.values:
+            qs = qs.filter(estado=estado)
+        return qs
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        conteo = dict(
+            solicitudes_visibles(self.request.user)
+            .order_by()
+            .values_list("estado")
+            .annotate(n=Count("id"))
+        )
+        ctx["conteos"] = [
+            (valor, etiqueta, conteo.get(valor, 0))
+            for valor, etiqueta in SolicitudCarnet.Estado.choices
+        ]
+        ctx["total"] = sum(conteo.values())
+        ctx["estado_actual"] = self.request.GET.get("estado", "")
+        return ctx
 
 
-@login_required
-def solicitudes_lista(request):
-    if _es_gestor(request.user):
-        solicitudes = SolicitudCarnet.objects.select_related("solicitante").order_by("-fecha_creacion")
-    else:
-        solicitudes = SolicitudCarnet.objects.filter(solicitante=request.user).order_by("-fecha_creacion")
+class SolicitudDetalle(PermissionRequiredMixin, VisiblesMixin, DetailView):
+    permission_required = "carnets.view_solicitudcarnet"
+    template_name = "carnets/detalle.html"
+    context_object_name = "s"
 
-    estado = request.GET.get("estado", "")
-    if estado:
-        solicitudes = solicitudes.filter(estado=estado)
-
-    return render(request, "carnets/lista.html", {
-        "solicitudes": solicitudes,
-        "estado_actual": estado,
-        "es_gestor": _es_gestor(request.user),
-    })
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["estados"] = SolicitudCarnet.Estado.choices
+        return ctx
 
 
-@login_required
-@permission_required("carnets.add_solicitudcarnet", raise_exception=True)
-def solicitud_crear(request):
-    form = SolicitudCarnetForm(request.POST or None, request.FILES or None)
-    if request.method == "POST" and form.is_valid():
-        solicitud = form.save(commit=False)
-        solicitud.solicitante = request.user
-        solicitud.save()
-        registrar_evento("SOLICITUD_CREADA", request.user.username, f"uuid={solicitud.uuid}")
-        messages.success(request, "Solicitud registrada correctamente.")
-        return redirect("carnets:detalle", uuid=solicitud.uuid)
-    return render(request, "carnets/solicitar.html", {"form": form})
+class SolicitudCrear(PermissionRequiredMixin, CreateView):
+    permission_required = "carnets.add_solicitudcarnet"
+    form_class = SolicitudForm
+    template_name = "carnets/formulario.html"
+    extra_context = {"titulo": "Nueva solicitud de carnet"}
+
+    def form_valid(self, form):
+        form.instance.solicitante = self.request.user
+        response = super().form_valid(form)
+        registrar_evento("SOLICITUD_CREADA", self.request.user.username, f"uuid={self.object.uuid}")
+        messages.success(self.request, "Solicitud registrada correctamente.")
+        return response
+
+    def get_success_url(self):
+        return reverse("carnets:detalle", args=[self.object.uuid])
 
 
-@login_required
-def solicitud_detalle(request, uuid):
-    solicitud = get_object_or_404(SolicitudCarnet, uuid=uuid)
-    if not _es_gestor(request.user) and solicitud.solicitante != request.user:
-        messages.error(request, "No tienes permiso para acceder a esta solicitud.")
-        return redirect("carnets:lista")
+class SolicitudEditar(PermissionRequiredMixin, VisiblesMixin, UpdateView):
+    permission_required = "carnets.change_solicitudcarnet"
+    form_class = SolicitudForm
+    template_name = "carnets/formulario.html"
+    extra_context = {"titulo": "Editar solicitud"}
 
-    qr_base64 = None
-    url_verif = None
-    if solicitud.estado == SolicitudCarnet.Estado.APROBADO:
-        url_verif = _url_verificacion(request, solicitud)
-        qr_base64 = base64.b64encode(qrlib.qr_png(url_verif)).decode("ascii")
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        registrar_evento("SOLICITUD_EDITADA", self.request.user.username, f"uuid={self.object.uuid}")
+        messages.success(self.request, "Solicitud actualizada.")
+        return response
 
-    foto_base64 = None
-    if solicitud.foto_bytes:
-        foto_base64 = base64.b64encode(bytes(solicitud.foto_bytes)).decode("ascii")
+    def get_success_url(self):
+        return reverse("carnets:detalle", args=[self.object.uuid])
 
-    form_estado = (
-        CambioEstadoForm(initial={"estado": solicitud.estado, "observaciones": solicitud.observaciones})
-        if _es_gestor(request.user)
-        else None
-    )
 
-    return render(request, "carnets/detalle.html", {
-        "solicitud": solicitud,
-        "qr_base64": qr_base64,
-        "url_verif": url_verif,
-        "foto_base64": foto_base64,
-        "form_estado": form_estado,
-        "es_gestor": _es_gestor(request.user),
-    })
+class SolicitudEliminar(PermissionRequiredMixin, VisiblesMixin, DeleteView):
+    permission_required = "carnets.delete_solicitudcarnet"
+    template_name = "carnets/confirmar_eliminar.html"
+    success_url = reverse_lazy("carnets:lista")
+    context_object_name = "s"
+
+    def form_valid(self, form):
+        registrar_evento("SOLICITUD_ELIMINADA", self.request.user.username, f"uuid={self.object.uuid}")
+        messages.success(self.request, "Solicitud eliminada.")
+        return super().form_valid(form)
 
 
 @login_required
 @permission_required("carnets.cambiar_estado_solicitud", raise_exception=True)
 @require_POST
-def solicitud_cambiar_estado(request, uuid):
-    solicitud = get_object_or_404(SolicitudCarnet, uuid=uuid)
-    form = CambioEstadoForm(request.POST)
-    if form.is_valid():
-        nuevo_estado = form.cleaned_data["estado"]
-        solicitud.estado = nuevo_estado
-        solicitud.observaciones = form.cleaned_data.get("observaciones", "")
-        solicitud.save()
+def cambiar_estado(request, uuid):
+    s = get_object_or_404(solicitudes_visibles(request.user), uuid=uuid)
+    nuevo = request.POST.get("estado")
+    if nuevo not in SolicitudCarnet.Estado.values:
+        messages.error(request, mensaje_seguro("Estado no válido."))
+        return redirect("carnets:detalle", uuid=s.uuid)
 
-        registrar_evento("ESTADO_ACTUALIZADO", request.user.username, f"uuid={solicitud.uuid} estado={nuevo_estado}")
-        messages.success(request, "Estado actualizado.")
+    anterior = s.estado
+    s.estado = nuevo
+    s.save()
+    registrar_evento("SOLICITUD_ESTADO", request.user.username, f"uuid={s.uuid} {anterior}->{nuevo}")
+    messages.success(request, "Estado actualizado.")
 
-        if nuevo_estado == SolicitudCarnet.Estado.APROBADO:
-            url_verif = _url_verificacion(request, solicitud)
-            if enviar_carnet_aprobado(solicitud, url_verif):
-                messages.success(request, "Se envió el carnet por correo al solicitante.")
-            else:
-                messages.warning(request, "No se pudo enviar el correo. Se registró el incidente.")
-
-    return redirect("carnets:detalle", uuid=solicitud.uuid)
+    # Correo solo al pasar a Aprobado (no en cada guardado)
+    if nuevo == SolicitudCarnet.Estado.APROBADO and anterior != nuevo:
+        if enviar_carnet_aprobado(s, _url_verificacion(request, s)):
+            messages.success(request, "Se envió el carnet por correo al solicitante.")
+        else:
+            messages.warning(request, mensaje_seguro("No se pudo enviar el correo. Se registró el incidente."))
+    return redirect("carnets:detalle", uuid=s.uuid)
 
 
 @login_required
-def solicitud_pdf(request, uuid):
-    solicitud = get_object_or_404(SolicitudCarnet, uuid=uuid)
-    if not _es_gestor(request.user) and solicitud.solicitante != request.user:
-        messages.error(request, "No tienes permiso para descargar este carnet.")
-        return redirect("carnets:lista")
-    if solicitud.estado != SolicitudCarnet.Estado.APROBADO:
-        messages.error(request, "Solo se puede descargar el PDF de solicitudes aprobadas.")
-        return redirect("carnets:detalle", uuid=solicitud.uuid)
-
-    url_verif = _url_verificacion(request, solicitud)
-    pdf_bytes = generar_pdf(solicitud, qrlib.qr_png(url_verif))
-    response = HttpResponse(pdf_bytes, content_type="application/pdf")
-    response["Content-Disposition"] = f'attachment; filename="carnet-{str(solicitud.uuid)[:8]}.pdf"'
-    return response
+def foto(request, uuid):
+    """Sirve la foto directamente desde la BD, solo a quien puede ver la solicitud."""
+    s = get_object_or_404(solicitudes_visibles(request.user), uuid=uuid)
+    if not s.foto_bytes:
+        return HttpResponse(status=404)
+    resp = HttpResponse(bytes(s.foto_bytes), content_type=s.foto_mime or "image/jpeg")
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
-def verificar_qr(request, token):
-    max_len = getattr(ISO, "MAX_LONGITUD_TOKEN", 300)
-    if len(token) > max_len:
-        return render(request, "carnets/verificar.html", {"valido": False, "error": "Token inválido."})
+def _url_verificacion(request, s):
+    token = qrlib.generar_token(s)
+    return request.build_absolute_uri(reverse("carnets:verificar", args=[token]))
 
+
+@login_required
+def qr_imagen(request, uuid):
+    s = get_object_or_404(
+        solicitudes_visibles(request.user).defer("foto_bytes"),
+        uuid=uuid, estado=SolicitudCarnet.Estado.APROBADO,
+    )
+    resp = HttpResponse(qrlib.qr_png(_url_verificacion(request, s)), content_type="image/png")
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@login_required
+def descargar_pdf(request, uuid):
+    s = get_object_or_404(
+        solicitudes_visibles(request.user),
+        uuid=uuid, estado=SolicitudCarnet.Estado.APROBADO,
+    )
+    qr_bytes = qrlib.qr_png(_url_verificacion(request, s))
+    pdf = generar_pdf(s, qr_bytes)
+    registrar_evento("CARNET_DESCARGADO", request.user.username, f"uuid={s.uuid}")
+    resp = HttpResponse(pdf, content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="carnet-{str(s.uuid)[:8]}.pdf"'
+    return resp
+
+
+def verificar(request, token):
+    """Página pública: a la que lleva el QR. Muestra lo mínimo necesario (A.8.11/A.8.12)."""
+    contexto = {"valido": False}
+    if len(token) <= ISO.MAX_LONGITUD_TOKEN:
+        try:
+            datos = qrlib.leer_token(token)
+            s = SolicitudCarnet.objects.defer("foto_bytes").filter(uuid=datos["u"]).first()
+            if s:
+                contexto = {
+                    "valido": True,
+                    "s": s,
+                    "vigente": s.estado == SolicitudCarnet.Estado.APROBADO,
+                }
+        except signing.BadSignature:  # incluye SignatureExpired
+            pass
+    if not contexto["valido"]:
+        registrar_evento("QR_INVALIDO", "-", f"ip={request.META.get('REMOTE_ADDR', '-')}")
+    return render(request, "carnets/verificar.html", contexto)
+
+
+@login_required
+@permission_required("carnets.ver_auditoria", raise_exception=True)
+def auditoria(request):
+    ruta = settings.BASE_DIR / "logs" / "seguridad.log"
     try:
-        datos = qrlib.leer_token(token)
-        solicitud = SolicitudCarnet.objects.filter(
-            uuid=datos.get("u"), estado=SolicitudCarnet.Estado.APROBADO
-        ).first()
-        if not solicitud:
-            return render(request, "carnets/verificar.html", {"valido": False, "error": "Carnet no vigente."})
-        return render(request, "carnets/verificar.html", {"valido": True, "solicitud": solicitud})
-    except signing.SignatureExpired:
-        return render(request, "carnets/verificar.html", {"valido": False, "error": "El código QR ha expirado."})
-    except signing.BadSignature:
-        return render(request, "carnets/verificar.html", {"valido": False, "error": "Firma criptográfica inválida."})
-
-
-@login_required
-@permission_required("carnets.delete_solicitudcarnet", raise_exception=True)
-@require_POST
-def solicitud_eliminar(request, uuid):
-    solicitud = get_object_or_404(SolicitudCarnet, uuid=uuid)
-    registrar_evento("SOLICITUD_ELIMINADA", request.user.username, f"uuid={solicitud.uuid}")
-    solicitud.delete()
-    messages.success(request, "Solicitud eliminada.")
-    return redirect("carnets:lista")
-
-
-@login_required
-@permission_required("carnets.add_solicitudcarnet", raise_exception=True)
-def solicitud_crear(request):
-    form = SolicitudCarnetForm(request.POST or None, request.FILES or None)
-    if request.method == "POST" and form.is_valid():
-        s = form.save(commit=False)
-        s.solicitante = request.user
-        s.save()
-        registrar_evento("SOLICITUD_CREADA", request.user.username, f"uuid={s.uuid}")
-        messages.success(request, "Solicitud creada correctamente.")
-        return redirect("carnets:detalle", uuid=s.uuid)
-    return render(request, "carnets/formulario.html", {"form": form, "titulo": "Nueva solicitud"})
-
-
-@login_required
-@permission_required("carnets.change_solicitudcarnet", raise_exception=True)
-def solicitud_editar(request, uuid):
-    s = get_object_or_404(SolicitudCarnet, uuid=uuid)
-    form = SolicitudCarnetForm(request.POST or None, request.FILES or None, instance=s)
-    if "foto" in form.fields:
-        form.fields["foto"].required = False
-    if request.method == "POST" and form.is_valid():
-        form.save()
-        registrar_evento("SOLICITUD_EDITADA", request.user.username, f"uuid={s.uuid}")
-        messages.success(request, "Solicitud actualizada.")
-        return redirect("carnets:detalle", uuid=s.uuid)
-    return render(request, "carnets/formulario.html", {"form": form, "s": s, "titulo": "Editar solicitud"})
+        with open(ruta, encoding="utf-8", errors="replace") as f:
+            lineas = list(deque(f, maxlen=ISO.MAX_LINEAS_AUDITORIA))
+    except FileNotFoundError:
+        lineas = []
+    lineas.reverse()  # lo más reciente primero
+    return render(request, "carnets/auditoria.html", {"lineas": lineas})
