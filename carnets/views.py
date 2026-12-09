@@ -20,9 +20,6 @@ def registro(request):
     return render(request, "cuentas/registro.html", {"form": form})
 
 
-# ---------------------------------------------------------------------------
-# Gestión de usuarios (solo Administrador: permisos auth.*_user)
-# ---------------------------------------------------------------------------
 def _rol_de(user):
     g = user.groups.first()
     return g.name if g else "Sin rol"
@@ -74,7 +71,7 @@ def usuario_editar(request, pk):
 
     form = UsuarioEditarForm(request.POST or None, instance=u)
     es_yo = u.pk == request.user.pk
-    if es_yo:  # evita auto-bloqueo: no puede quitarse el rol ni desactivarse
+    if es_yo:
         form.fields["rol"].disabled = True
         form.fields["is_active"].disabled = True
 
@@ -101,7 +98,6 @@ def usuario_editar(request, pk):
 @permission_required("auth.change_user", raise_exception=True)
 @require_POST
 def usuario_activar(request, pk):
-    """Activa/desactiva una cuenta (no se borra: las solicitudes quedan protegidas)."""
     u = get_object_or_404(User, pk=pk)
     if u.pk == request.user.pk:
         messages.error(request, "No puedes desactivar tu propia cuenta.")
