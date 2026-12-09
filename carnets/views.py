@@ -169,11 +169,29 @@ def solicitud_eliminar(request, uuid):
 
 
 @login_required
-@permission_required("carnets.ver_auditoria", raise_exception=True)
-def auditoria_vista(request):
-    ruta_log = settings.BASE_DIR / "logs" / "seguridad.log"
-    lineas = []
-    if ruta_log.exists():
-        with open(ruta_log, "r", encoding="utf-8") as f:
-            lineas = f.readlines()[-100:][::-1]
-    return render(request, "carnets/auditoria.html", {"lineas": lineas})
+@permission_required("carnets.add_solicitudcarnet", raise_exception=True)
+def solicitud_crear(request):
+    form = SolicitudCarnetForm(request.POST or None, request.FILES or None)
+    if request.method == "POST" and form.is_valid():
+        s = form.save(commit=False)
+        s.solicitante = request.user
+        s.save()
+        registrar_evento("SOLICITUD_CREADA", request.user.username, f"uuid={s.uuid}")
+        messages.success(request, "Solicitud creada correctamente.")
+        return redirect("carnets:detalle", uuid=s.uuid)
+    return render(request, "carnets/formulario.html", {"form": form, "titulo": "Nueva solicitud"})
+
+
+@login_required
+@permission_required("carnets.change_solicitudcarnet", raise_exception=True)
+def solicitud_editar(request, uuid):
+    s = get_object_or_404(SolicitudCarnet, uuid=uuid)
+    form = SolicitudCarnetForm(request.POST or None, request.FILES or None, instance=s)
+    if "foto" in form.fields:
+        form.fields["foto"].required = False
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        registrar_evento("SOLICITUD_EDITADA", request.user.username, f"uuid={s.uuid}")
+        messages.success(request, "Solicitud actualizada.")
+        return redirect("carnets:detalle", uuid=s.uuid)
+    return render(request, "carnets/formulario.html", {"form": form, "s": s, "titulo": "Editar solicitud"})
