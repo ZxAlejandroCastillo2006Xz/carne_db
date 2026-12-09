@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<a class="back" href="{% url 'usuarios_lista' %}"><svg class="ic"><use href="#i-back"/></svg> Volver</a>
+<div class="page-head">
+  <div>
+    <h1>{{ titulo }}</h1>
+    <p>{% if u %}Cambia los datos, el rol o el estado de la cuenta.{% else %}La cuenta quedará lista para iniciar sesión con el rol elegido.{% endif %}</p>
+  </div>
+</div>
+<div class="card">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "includes/campos.html" %}
+    <div class="form-actions">
+      <button class="btn" type="submit"><svg class="ic"><use href="#i-check"/></svg> Guardar</button>
+      <a class="btn btn-ghost" href="{% url 'usuarios_lista' %}">Cancelar</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

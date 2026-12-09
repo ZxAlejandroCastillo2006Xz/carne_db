@@ -53,6 +53,9 @@
         {% if perms.carnets.add_solicitudcarnet %}
         <a href="{% url 'carnets:crear' %}" class="{% if vista == 'crear' %}activo{% endif %}"><svg class="ic"><use href="#i-plus"/></svg> Nueva solicitud</a>
         {% endif %}
+        {% if perms.auth.view_user %}
+        <a href="{% url 'usuarios_lista' %}" class="{% if vista == 'usuarios_lista' or vista == 'usuario_crear' or vista == 'usuario_editar' %}activo{% endif %}"><svg class="ic"><use href="#i-user"/></svg> Usuarios</a>
+        {% endif %}
         {% if perms.carnets.ver_auditoria %}
         <a href="{% url 'carnets:auditoria' %}" class="{% if vista == 'auditoria' %}activo{% endif %}"><svg class="ic"><use href="#i-terminal"/></svg> Auditoría</a>
         {% endif %}

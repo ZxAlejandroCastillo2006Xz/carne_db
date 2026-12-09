@@ -1,18 +1,20 @@
-from django.urls import path
-from . import views
+from django.contrib import admin
+from django.contrib.auth import views as auth_views
+from django.urls import include, path
+from django.views.generic import RedirectView
 
-app_name = "carnets"
+from cuentas import views as cuentas_views
+from cuentas.forms import LoginSeguroForm
 
 urlpatterns = [
-    path("", views.SolicitudLista.as_view(), name="lista"),
-    path("nueva/", views.SolicitudCrear.as_view(), name="crear"),
-    path("auditoria/", views.auditoria, name="auditoria"),
-    path("verificar/<str:token>/", views.verificar, name="verificar"),
-    path("<uuid:uuid>/", views.SolicitudDetalle.as_view(), name="detalle"),
-    path("<uuid:uuid>/editar/", views.SolicitudEditar.as_view(), name="editar"),
-    path("<uuid:uuid>/eliminar/", views.SolicitudEliminar.as_view(), name="eliminar"),
-    path("<uuid:uuid>/estado/", views.cambiar_estado, name="estado"),
-    path("<uuid:uuid>/foto/", views.foto, name="foto"),
-    path("<uuid:uuid>/qr/", views.qr_imagen, name="qr"),
-    path("<uuid:uuid>/pdf/", views.descargar_pdf, name="pdf"),
+    path("admin/", admin.site.urls),
+    path("login/", auth_views.LoginView.as_view(authentication_form=LoginSeguroForm), name="login"),
+    path("logout/", auth_views.LogoutView.as_view(), name="logout"),
+    path("registro/", cuentas_views.registro, name="registro"),
+    path("usuarios/", cuentas_views.usuarios_lista, name="usuarios_lista"),
+    path("usuarios/nuevo/", cuentas_views.usuario_crear, name="usuario_crear"),
+    path("usuarios/<int:pk>/editar/", cuentas_views.usuario_editar, name="usuario_editar"),
+    path("usuarios/<int:pk>/activar/", cuentas_views.usuario_activar, name="usuario_activar"),
+    path("carnets/", include("carnets.urls")),
+    path("", RedirectView.as_view(pattern_name="carnets:lista", permanent=False)),
 ]

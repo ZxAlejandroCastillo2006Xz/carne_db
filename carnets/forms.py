@@ -1,69 +1,107 @@
-import re
-from io import BytesIO
-
 from django import forms
-from PIL import Image
+from django.core.management import call_command
+from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.contrib.auth.models import Group, User
+from .seguridad import esta_bloqueado
 
-from config import constantes_iso as ISO
-from .models import SolicitudCarnet
+
+class RegistroForm(UserCreationForm):
+    email = forms.EmailField(required=True, label="Correo electrónico")
+
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ("username", "first_name", "last_name", "email")
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError("Este correo ya está registrado.")
+        return email
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        user.email = self.cleaned_data["email"]
+        if commit:
+            user.save()
+            grupo, _ = Group.objects.get_or_create(name="Solicitante")
+            user.groups.add(grupo)  # rol inicial automático
+        return user
 
 
-class SolicitudForm(forms.ModelForm):
-    foto = forms.FileField(
-        label="Fotografía tamaño carnet",
-        widget=forms.ClearableFileInput(attrs={"accept": "image/jpeg,image/png"}),
-        help_text=f"JPG o PNG, máximo {ISO.MAX_TAMANO_FOTO_MB} MB.",
-    )
+class LoginSeguroForm(AuthenticationForm):
+    def clean(self):
+        username = self.cleaned_data.get("username", "")
+        if username and esta_bloqueado(username):
+            raise forms.ValidationError(
+                "Cuenta bloqueada temporalmente. Intente más tarde.", code="bloqueada"
+            )
+        return super().clean()
+
+
+ROLES_ASIGNABLES = ("Solicitante", "Operador", "Administrador")
+
+
+def _opciones_rol():
+    return [(n, n) for n in ROLES_ASIGNABLES]
+
+
+class UsuarioCrearForm(UserCreationForm):
+    """El administrador crea una cuenta (p. ej. un operador) y le asigna su rol."""
+
+    email = forms.EmailField(required=True, label="Correo electrónico")
+    rol = forms.ChoiceField(label="Rol", choices=_opciones_rol, initial="Operador")
+
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ("username", "first_name", "last_name", "email")
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError("Este correo ya está registrado.")
+        return email
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        user.email = self.cleaned_data["email"]
+        if commit:
+            user.save()
+            asignar_rol(user, self.cleaned_data["rol"])
+        return user
+
+
+class UsuarioEditarForm(forms.ModelForm):
+    rol = forms.ChoiceField(label="Rol", choices=_opciones_rol)
 
     class Meta:
-        model = SolicitudCarnet
-        fields = [
-            "rut", "nombres", "apellidos", "fecha_nacimiento", "email", "telefono",
-            "tipo_solicitud", "sede_retiro", "observaciones",
-        ]
-        widgets = {
-            "fecha_nacimiento": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
-            "observaciones": forms.Textarea(attrs={"rows": 3}),
-        }
+        model = User
+        fields = ("first_name", "last_name", "email", "is_active")
+        labels = {"is_active": "Cuenta activa"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # La foto es obligatoria al crear y opcional al editar
-        self.fields["foto"].required = self.instance.pk is None
-        self._foto_datos = None
-        self._foto_mime = ""
+        actual = self.instance.groups.filter(name__in=ROLES_ASIGNABLES).first()
+        self.fields["rol"].initial = actual.name if actual else "Solicitante"
 
-    def clean_rut(self):
-        rut = self.cleaned_data["rut"].strip().replace(".", "").upper()
-        if not re.match(ISO.PATRON_RUT, rut):
-            raise forms.ValidationError("RUT no válido. Ejemplo: 12345678-9")
-        return rut
-
-    def clean_foto(self):
-        foto = self.cleaned_data.get("foto")
-        if not foto:
-            return foto
-        if foto.size > ISO.MAX_TAMANO_FOTO_MB * 1024 * 1024:
-            raise forms.ValidationError(f"La foto supera {ISO.MAX_TAMANO_FOTO_MB} MB.")
-        datos = foto.read()
-        try:
-            img = Image.open(BytesIO(datos))
-            formato = img.format
-            img.verify()  # comprueba que el contenido realmente sea una imagen
-        except Exception:
-            raise forms.ValidationError("El archivo no es una imagen válida.")
-        mime = Image.MIME.get(formato)
-        if mime not in ISO.MIMES_FOTO_PERMITIDOS:
-            raise forms.ValidationError("Formato no permitido. Use JPG o PNG.")
-        self._foto_datos = datos
-        self._foto_mime = mime
-        return foto
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Este correo ya está registrado.")
+        return email
 
     def save(self, commit=True):
-        obj = super().save(commit=False)
-        if self._foto_datos:
-            obj.foto_bytes = self._foto_datos
-            obj.foto_mime = self._foto_mime
+        user = super().save(commit=commit)
         if commit:
-            obj.save()
-        return obj
+            asignar_rol(user, self.cleaned_data["rol"])
+        return user
+
+
+def asignar_rol(user, nombre_rol):
+    """Deja al usuario con un único rol del sistema (reemplaza el anterior)."""
+    if nombre_rol not in ROLES_ASIGNABLES:
+        raise ValueError("Rol no válido")
+    user.groups.remove(*user.groups.filter(name__in=ROLES_ASIGNABLES))
+    grupo, creado = Group.objects.get_or_create(name=nombre_rol)
+    if creado or not grupo.permissions.exists():
+        call_command("crear_roles")  # garantiza que el rol tenga sus permisos
+    user.groups.add(grupo)

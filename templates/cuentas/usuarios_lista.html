@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block titulo %}Usuarios{% endblock %}
+{% block contenido %}
+<div class="page-head">
+  <div>
+    <h1>Usuarios y roles</h1>
+    <p>Crea cuentas de personal y asigna su rol: Solicitante, Operador o Administrador.</p>
+  </div>
+  <div class="actions">
+    {% if perms.auth.add_user %}
+      <a class="btn" href="{% url 'usuario_crear' %}"><svg class="ic"><use href="#i-plus"/></svg> Nuevo usuario</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel">
+  <div class="tabla-wrap">
+    <table class="tabla">
+      <thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Estado</th><th></th></tr></thead>
+      <tbody>
+      {% for u, rol in filas %}
+        <tr>
+          <td>
+            <div class="persona">
+              <span class="avatar">{{ u.username|slice:":1"|upper }}</span>
+              <span><strong>{{ u.username }}</strong><span class="muted" style="font-size:.82rem">{{ u.get_full_name }}</span></span>
+            </div>
+          </td>
+          <td class="muted">{{ u.email }}</td>
+          <td><span class="chip">{{ rol }}</span>{% if u.is_superuser %} <span class="chip">Superusuario</span>{% endif %}</td>
+          <td>{% if u.is_active %}<span class="badge APROBADO">Activa</span>{% else %}<span class="badge RECHAZADO">Inactiva</span>{% endif %}</td>
+          <td class="right">
+            {% if perms.auth.change_user %}
+            <a class="btn btn-soft btn-sm" href="{% url 'usuario_editar' u.pk %}"><svg class="ic"><use href="#i-edit"/></svg> Editar</a>
+            {% if u != request.user %}
+            <form method="post" action="{% url 'usuario_activar' u.pk %}" style="display:inline">
+              {% csrf_token %}
+              <button class="btn btn-ghost btn-sm" type="submit">{% if u.is_active %}Desactivar{% else %}Activar{% endif %}</button>
+            </form>
+            {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5" class="muted">No hay usuarios.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
